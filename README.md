@@ -1,165 +1,249 @@
-# Company Employee AI Assist
+# NovaTech Employee AI Assistant
 
-A local, document-grounded assistant for employee questions. It answers from internal
-company documents (HR, leave, IT and general policies), cites the source files it used,
-and gives a fixed "contact HR or your manager" answer when the documents do not contain
-a relevant answer. The UI is a clean chat workspace with a black sidebar, yellow accent
-and white chat area.
+A local RAG chatbot that answers employee questions from markdown HR, leave, payroll, IT, and company policy documents with source citations.
 
-NovaTech Solutions is a fictional company created for this college project. All company data is sample data.
+![Python](https://img.shields.io/badge/Python-blue) ![FastAPI](https://img.shields.io/badge/FastAPI-009485) ![LangChain](https://img.shields.io/badge/LangChain-green) ![LangGraph](https://img.shields.io/badge/LangGraph-purple) ![ChromaDB](https://img.shields.io/badge/ChromaDB-orange) ![Groq](https://img.shields.io/badge/Groq-red)
+
+## Screenshots
+
+No screenshot files are present in `docs/screenshots/` in this checkout, so no image links are included here.
 
 ## Features
 
-- Answers questions only from indexed company documents.
-- Rewrites follow-up questions into standalone questions using recent chat history.
-- Separates small talk from document questions before retrieval.
-- Filters retrieved chunks by a configurable relevance threshold.
-- Shows at most two unique source files per answer.
-- Warns with a fixed answer instead of inventing information when retrieval is empty.
-- Keeps the latest five recent chats in browser localStorage.
-- Exposes health, chat and reset endpoints through FastAPI.
-
-## Tech Stack
-
-  - **Frontend:** vanilla HTML, CSS and JavaScript
-- **API:** FastAPI and Uvicorn
-- **Orchestration:** LangGraph and LangChain
-- **LLM:** Groq (`langchain-groq`)
-- **Retrieval:** ChromaDB with HuggingFace embeddings (`BAAI/bge-small-en-v1.5`)
-- **Tests:** pytest
+- Grounded answers with source chips that open a document preview panel.
+- Streaming responses over server-sent events (SSE), with a stop control.
+- Short session memory and follow-up query rewriting for conversational questions.
+- Intent classification that separates small talk from company questions.
+- Relevance threshold that discards weak matches and returns a fixed no-information answer.
+- Admin document upload with automatic re-index from the Documents page.
+- Knowledge base browser with search and document reading.
+- Chat history in browser local storage, including recent chats and full history.
+- Source preview panel with lightweight highlight of related terms.
+- Thumbs up/down feedback stored in a JSONL log.
+- Dark mode with system, light, and dark preferences.
+- Keyboard shortcuts: `/` focuses the input, `Ctrl/Cmd+K` starts a new chat, and `Esc` closes overlays.
 
 ## Architecture
 
-```text
-Frontend -> FastAPI -> LangGraph (rewrite -> classify -> retrieve -> generate) -> ChromaDB + Groq
+```mermaid
+flowchart LR
+  UI[Frontend] --> API[FastAPI]
+  API --> WF[LangGraph workflow]
+  WF --> RQ[rewrite_query]
+  RQ --> CL[classify]
+  CL -->|small talk| ST[smalltalk]
+  CL -->|company question| RET[retrieve]
+  RET --> CH[(ChromaDB)]
+  RET --> HF[HuggingFace embeddings]
+  RET --> GEN[generate]
+  GEN --> LLM[Groq LLM]
+  MD[Markdown files] --> LOAD[loader]
+  LOAD --> SPLIT[splitter]
+  SPLIT --> EMB[embeddings]
+  EMB --> CH
+  HF --> CH
 ```
 
-1. The browser posts a message and optional session id to `/api/chat`.
-2. FastAPI keeps a short in-memory history per session and calls the graph.
-3. `rewrite` makes the latest question standalone; `classify` routes greetings to
-   `smalltalk` and policy questions to `retrieve`.
-4. `retrieve` searches ChromaDB with relevance scores, filters weak chunks and builds
-   prompt context. If nothing is relevant, the graph ends with the fixed no-info answer.
-5. `generate` asks Groq for a short grounded answer using only that context.
+The browser sends chat requests to FastAPI, which keeps short session memory and routes work through LangGraph.
+LangGraph rewrites follow-up questions, classifies intent, and sends small talk directly to a friendly response.
+Company questions retrieve relevant markdown chunks from ChromaDB using HuggingFace embeddings.
+The generate node sends only approved context and history to the Groq LLM and returns source filenames to the UI.
+Ingestion rebuilds the Chroma collection from markdown files using header-aware splitting and normalized embeddings.
 
-## Folder Structure
+## Tech stack
+
+| Layer | Technology | Purpose |
+| --- | --- | --- |
+| UI | HTML, CSS, vanilla JavaScript | Chat workspace, history, source preview, admin panel, themes, and shortcuts. |
+| API | FastAPI, Uvicorn | HTTP routing, SSE streaming, validation, CORS, and static frontend hosting. |
+| Orchestration | LangGraph, LangChain | Rewrite, classify, retrieve, generate, and small talk workflow nodes. |
+| Retrieval | ChromaDB, langchain-chroma | Persistent vector storage and similarity search. |
+| Embeddings | langchain-huggingface, sentence-transformers | Normalized CPU embeddings with `BAAI/bge-small-en-v1.5`. |
+| LLM | Groq, langchain-groq | Grounded answer generation and follow-up query rewriting. |
+| Configuration | python-dotenv, pydantic-settings | Environment-backed settings loaded from the project-root `.env`. |
+| Testing | pytest | Offline tests for API, graph nodes, retrieval, documents, knowledge, and streaming. |
+
+## Project structure
 
 ```text
 company-employee-ai-assist/
+├── .env.example
+├── .gitignore
+├── README.md
 ├── backend/
+│   ├── requirements.txt
 │   ├── app/
-│   │   ├── api/          # FastAPI routes
-│   │   ├── graph/        # LangGraph state, nodes and workflow
-│   │   ├── rag/          # Loader, splitter, embeddings, vectorstore, retriever, prompts, LLM
-│   │   ├── schemas/      # Request/response models
-│   │   ├── config.py     # Environment-backed settings
-│   │   └── main.py       # App entry point and static frontend mount
-│   ├── scripts/          # Document ingestion and CLI helpers
-│   ├── tests/            # Offline pytest suite
-│   └── requirements.txt
-├── data/company_docs/    # Company Markdown documents to index
-├── frontend/             # index.html, css/style.css, js/app.js
-├── vectorstore/          # Local ChromaDB persistence directory
-├── .env.example          # Configuration template
-└── README.md
+│   │   ├── __init__.py
+│   │   ├── config.py
+│   │   ├── main.py
+│   │   ├── api/
+│   │   │   ├── __init__.py
+│   │   │   ├── documents.py
+│   │   │   ├── knowledge.py
+│   │   │   └── routes.py
+│   │   ├── graph/
+│   │   │   ├── __init__.py
+│   │   │   ├── nodes.py
+│   │   │   ├── state.py
+│   │   │   ├── streaming.py
+│   │   │   └── workflow.py
+│   │   ├── rag/
+│   │   │   ├── __init__.py
+│   │   │   ├── chain.py
+│   │   │   ├── embeddings.py
+│   │   │   ├── ingest_service.py
+│   │   │   ├── loader.py
+│   │   │   ├── llm.py
+│   │   │   ├── prompts.py
+│   │   │   ├── retriever.py
+│   │   │   ├── splitter.py
+│   │   │   └── vectorstore.py
+│   │   └── schemas/
+│   │       ├── __init__.py
+│   │       └── chat.py
+│   ├── scripts/
+│   │   ├── chat_cli.py
+│   │   ├── chat_graph_cli.py
+│   │   └── ingest.py
+│   └── tests/
+│       ├── __init__.py
+│       ├── test_api.py
+│       ├── test_documents.py
+│       ├── test_feedback.py
+│       ├── test_graph_nodes.py
+│       ├── test_knowledge.py
+│       ├── test_retriever.py
+│       └── test_stream.py
+├── data/
+│   └── company_docs/
+│       ├── company_overview.md
+│       ├── contacts_directory.md
+│       ├── holidays_2026.md
+│       ├── hr_policies.md
+│       ├── it_support.md
+│       ├── learning_development.md
+│       ├── leave_policy.md
+│       ├── payroll_benefits.md
+│       ├── travel_reimbursement.md
+│       └── working_hours_attendance.md
+├── frontend/
+│   ├── index.html
+│   ├── css/
+│   │   └── style.css
+│   └── js/
+│       └── app.js
+└── vectorstore/
+    └── .gitkeep
 ```
 
-## Setup
+Generated caches, the local `.env`, and vectorstore data files are omitted.
 
-Run these commands from the project root:
+## Setup and run
 
-```bash
+### Windows PowerShell
+
+```powershell
+git clone <repository-url>
+cd company-employee-ai-assist
 python -m venv venv
-```
-
-Activate the virtual environment:
-
-```bash
-# Windows
-venv\Scripts\activate
-
-# macOS/Linux
-source venv/bin/activate
-```
-
-Install dependencies and configure the environment:
-
-```bash
+.\venv\Scripts\Activate.ps1
 pip install -r backend/requirements.txt
 copy .env.example .env
 ```
 
-Open `.env` and replace `your_groq_api_key_here` with your real `GROQ_API_KEY`.
-Never commit `.env` or your API key.
+Open `.env` and set `GROQ_API_KEY` to your Groq key and `ADMIN_TOKEN` to a strong, unique token. Do not commit `.env`.
 
-## Ingest Company Documents
-
-Index the Markdown files in `data/company_docs/`:
-
-```bash
+```powershell
 python backend/scripts/ingest.py
-```
-
-Ingestion rebuilds the Chroma collection from scratch and prints a small similarity
-sanity check. Re-run it after adding, editing or removing documents.
-
-## Run the App
-
-Start the API from the `backend` directory so `app` is importable:
-
-```bash
 cd backend
 uvicorn app.main:app --reload --port 8070
 ```
 
-Useful URLs:
+Open <http://localhost:8070>.
 
-- Chat UI: <http://localhost:8070/>
-- Health check: <http://localhost:8070/api/health>
-- Interactive API docs: <http://localhost:8070/docs>
-- Chat endpoint: `POST http://localhost:8070/api/chat`
+On macOS/Linux, activate the environment with `source venv/bin/activate` and copy the template with `cp .env.example .env`; the remaining Python commands are the same.
 
-## Add New Company Documents
+## Configuration
 
-1. Add a `.md` file to `data/company_docs/` (for example `travel_policy.md`).
-2. Use clear headings and short sections; each chunk keeps its source file name.
-3. Re-index the knowledge base:
+| Setting | Meaning |
+| --- | --- |
+| `GROQ_API_KEY` | API key used to call Groq for generation and query rewriting. |
+| `GROQ_MODEL` | Groq chat model name reported by the health endpoint. |
+| `EMBEDDING_MODEL` | Hugging Face embedding model used for documents and queries. |
+| `CHROMA_DIR` | Directory where the Chroma vectorstore is persisted. |
+| `DOCS_DIR` | Directory containing source markdown documents. |
+| `CHUNK_SIZE` | Maximum size of each recursive text chunk. |
+| `CHUNK_OVERLAP` | Overlap between consecutive text chunks. |
+| `TOP_K` | Maximum number of candidate chunks retrieved from Chroma. |
+| `RELEVANCE_THRESHOLD` | Minimum relevance score required before a chunk enters the prompt. |
+| `MAX_SOURCES` | Maximum number of source chips shown with an answer. |
+| `COLLECTION_NAME` | Name of the Chroma collection used by the app. |
+| `ADMIN_TOKEN` | Shared token required by all admin document endpoints. |
+| `MAX_UPLOAD_KB` | Maximum size in kilobytes for each uploaded markdown file. |
 
-```bash
-python backend/scripts/ingest.py
-```
+If Groq returns `model_not_found`, list the models available to your API key and update `GROQ_MODEL` in `.env`.
 
-4. Refresh the chat page. Adjust `TOP_K`, `RELEVANCE_THRESHOLD` or `MAX_SOURCES` in
-   `.env` if results are too broad or too narrow, then restart the server.
+## How to add or update company documents
 
-## Change the Groq Model
+- Open the Documents page, unlock it with `ADMIN_TOKEN`, upload one or more `.md` files, and the UI will re-index automatically after a successful upload.
+- Or place `.md` files in `data/company_docs/` and run `python backend/scripts/ingest.py`.
+- Use the Documents page to preview or delete files; after a direct delete or filesystem edit, run the re-index step again.
 
-Edit `GROQ_MODEL` in the project-root `.env` file:
+## API endpoints
 
-```env
-GROQ_MODEL=llama-3.3-70b-versatile
-```
+Admin document endpoints require the `X-Admin-Token` header.
 
-Restart the Uvicorn server after changing `.env`. If a configured model is retired,
-list the models available to your Groq key and set `GROQ_MODEL` to a current one.
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `POST` | `/api/chat` | Run the graph synchronously and return the answer, sources, session id, and intent. |
+| `POST` | `/api/chat/stream` | Stream answer tokens and completion metadata as SSE events. |
+| `POST` | `/api/feedback` | Store a thumbs up/down rating with question, answer, and sources. |
+| `GET` | `/api/feedback/stats` | Return up/down feedback counts. |
+| `POST` | `/api/chat/reset` | Clear in-memory history for a session id. |
+| `GET` | `/api/health` | Return service status, model name, and indexed chunk count. |
+| `GET` | `/api/documents` | List markdown documents with size and modification time. |
+| `GET` | `/api/documents/{filename}` | Preview one markdown document. |
+| `POST` | `/api/documents/upload` | Upload one or more markdown documents. |
+| `DELETE` | `/api/documents/{filename}` | Delete one markdown document. |
+| `POST` | `/api/documents/reindex` | Rebuild the vectorstore from the current documents. |
+| `GET` | `/api/knowledge` | List documents with derived titles and short summaries. |
+| `GET` | `/api/knowledge/{filename}` | Read one knowledge document. |
 
-## Run Tests
-
-The tests are fully offline and stub the model/graph boundary; no Groq call is made.
+## Testing
 
 ```bash
 pytest backend/tests -q
 ```
 
-## Troubleshooting
+The tests are offline and stub the model and graph boundary, so no Groq call is made.
 
-- **`model_not_found` from Groq:** the model name in `GROQ_MODEL` is invalid or retired.
-  List the models available to your API key, update `GROQ_MODEL` in `.env`, and restart
-  the server.
-- **Empty or "I don't have that information..." answers:** the index may be empty or
-  stale. Re-run `python backend/scripts/ingest.py`, then retry the question. If the
-  answer is still missing, lower `RELEVANCE_THRESHOLD` slightly (for example to `0.30`).
-- **Health badge says "Server offline":** confirm Uvicorn is running on port 8070 and
-  visit <http://localhost:8070/api/health>.
-- **`GROQ_API_KEY` errors at startup:** make sure `.env` exists in the project root and
-  contains a non-empty key.
+## Example questions to try
+
+| Question | Expected short answer | Source |
+| --- | --- | --- |
+| How long is probation? | Probation is 6 months. | `hr_policies.md` |
+| What is the dress code? | The dress code is business casual. | `hr_policies.md` |
+| How much annual leave does an employee get? | Annual leave is 12 days per calendar year. | `leave_policy.md` |
+| When is a medical certificate required for sick leave? | A medical certificate is required after more than 2 consecutive sick leave days. | `leave_policy.md` |
+| When is salary credited? | Salary is credited on the last working day of each month. | `payroll_benefits.md` |
+| What is the tax declaration deadline? | The tax declaration deadline is January 31. | `payroll_benefits.md` |
+| How do employees reset a password? | Employees reset passwords in the self-service portal. | `it_support.md` |
+| When was NovaTech Solutions founded? | NovaTech Solutions was founded in 2012. | `company_overview.md` |
+
+## Design decisions
+
+- RAG avoids fine-tuning: policy text stays in editable markdown files and answers remain auditable through sources.
+- Markdown header chunking preserves section context and improves retrieval precision over fixed raw text blocks.
+- A relevance threshold prevents weak matches from entering the prompt and supports a clear no-information answer.
+- LangGraph makes the rewrite, classify, retrieve, generate, and small talk steps explicit and easy to test.
+
+## Limitations and future work
+
+- Add login and role-based access instead of a shared admin token.
+- Add PDF and DOCX ingestion with layout-aware extraction.
+- Add retrieval and answer evaluation metrics with a labelled test set.
+- Add deployment configuration for a containerized or hosted environment.
+
+## License
+
+Educational use only. NovaTech Solutions is a fictional company created for this college project; all company data is sample data.
