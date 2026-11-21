@@ -8,9 +8,8 @@ langchain
 langchain-community
 langchain-groq
 langchain-chroma
-langchain-huggingface
 langchain-text-splitters
 langgraph
 chromadb
-sentence-transformers
+fastembed
 pytest

@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     GROQ_API_KEY: str
     GROQ_MODEL: str = "llama-3.3-70b-versatile"
     EMBEDDING_MODEL: str = "BAAI/bge-small-en-v1.5"
+    FASTEMBED_CACHE_DIR: str = ".cache/fastembed"
     CHROMA_DIR: str = "vectorstore"
     DOCS_DIR: str = "data/company_docs"
     CHUNK_SIZE: int = 800
@@ -36,7 +37,10 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def resolve_directories(self) -> "Settings":
-        """Resolve CHROMA_DIR and DOCS_DIR to absolute project-relative paths."""
+        """Resolve cache and data directories to absolute project-relative paths."""
+        self.FASTEMBED_CACHE_DIR = str(
+            (PROJECT_ROOT / self.FASTEMBED_CACHE_DIR).resolve()
+        )
         self.CHROMA_DIR = str((PROJECT_ROOT / self.CHROMA_DIR).resolve())
         self.DOCS_DIR = str((PROJECT_ROOT / self.DOCS_DIR).resolve())
         return self

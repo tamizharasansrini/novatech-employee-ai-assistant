@@ -39,3 +39,4 @@ class HealthResponse(BaseModel):
     status: str
     model: str
     documents_indexed: int
+    indexing: bool

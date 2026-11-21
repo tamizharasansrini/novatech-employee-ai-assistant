@@ -1,17 +1,19 @@
 """Configures the embedding model for document vectors."""
 
 from functools import lru_cache
+from pathlib import Path
 
-from langchain_huggingface import HuggingFaceEmbeddings
+from langchain_community.embeddings import FastEmbedEmbeddings
 
 from app.config import settings
 
 
 @lru_cache(maxsize=1)
-def get_embeddings() -> HuggingFaceEmbeddings:
+def get_embeddings() -> FastEmbedEmbeddings:
     """Return a cached CPU embedding model that produces normalized vectors."""
-    return HuggingFaceEmbeddings(
+    cache_dir = Path(settings.FASTEMBED_CACHE_DIR)
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    return FastEmbedEmbeddings(
         model_name=settings.EMBEDDING_MODEL,
-        model_kwargs={"device": "cpu"},
-        encode_kwargs={"normalize_embeddings": True},
+        cache_dir=str(cache_dir),
     )

@@ -47,6 +47,7 @@ def test_extract_sources_orders_by_best_score_and_limits(
 ) -> None:
     """Sources are unique, ranked by their best chunk score and capped."""
     monkeypatch.setattr(settings, "MAX_SOURCES", 2)
+    monkeypatch.setattr(settings, "RELATIVE_SCORE_MARGIN", 0.2)
     docs = [
         fake_doc("leave_policy.md", "first chunk", 0.4),
         fake_doc("it_support.md", "second chunk", 0.9),

@@ -15,6 +15,7 @@ from pydantic import BaseModel
 from app.config import PROJECT_ROOT, settings
 from app.graph.streaming import stream_graph
 from app.graph.workflow import run_graph
+from app.rag.indexing import is_indexing
 from app.rag.vectorstore import get_vectorstore
 from app.schemas.chat import ChatRequest, ChatResponse, FeedbackRequest, HealthResponse
 
@@ -24,6 +25,7 @@ router = APIRouter(prefix="/api", tags=["chat"])
 
 MAX_HISTORY_MESSAGES = 10
 NO_INFO_PREFIX = "I don't have that information"
+INDEXING_MESSAGE = "The knowledge base is still loading, please try again in a moment."
 
 # Feedback lives next to (not inside) the company documents folder.
 FEEDBACK_PATH = PROJECT_ROOT / "data" / "feedback.jsonl"
@@ -93,6 +95,14 @@ def chat(request: ChatRequest) -> ChatResponse:
 
     session_id = request.session_id or str(uuid.uuid4())
 
+    if is_indexing():
+        return ChatResponse(
+            answer=INDEXING_MESSAGE,
+            sources=[],
+            session_id=session_id,
+            intent="loading",
+        )
+
     try:
         history = _history_for_request(session_id, request.regenerate)
 
@@ -140,6 +150,13 @@ async def chat_stream(request: Request, body: ChatRequest) -> StreamingResponse:
     async def event_stream() -> AsyncIterator[str]:
         # Announce the session first so the client can persist it immediately.
         yield f"data: {json.dumps({'type': 'session', 'session_id': session_id}, ensure_ascii=False)}\n\n"
+
+        if is_indexing():
+            loading_event = {"type": "token", "text": INDEXING_MESSAGE}
+            yield f"data: {json.dumps(loading_event, ensure_ascii=False)}\n\n"
+            done_event = {"type": "done", "sources": [], "intent": "loading"}
+            yield f"data: {json.dumps(done_event, ensure_ascii=False)}\n\n"
+            return
 
         answer_parts: list[str] = []
         final_sources: list[str] = []
@@ -214,9 +231,10 @@ def reset_chat(request: ResetRequest) -> dict[str, str]:
 
 @router.get("/health", response_model=HealthResponse)
 def health() -> HealthResponse:
-    """Report service status, configured model and indexed chunk count."""
+    """Report service status, indexing state and indexed chunk count."""
+    indexing = is_indexing()
     try:
-        documents_indexed = get_vectorstore()._collection.count()
+        documents_indexed = 0 if indexing else get_vectorstore()._collection.count()
     except Exception:
         logger.exception("Unable to read the vectorstore chunk count")
         documents_indexed = 0
@@ -225,4 +243,5 @@ def health() -> HealthResponse:
         status="ok",
         model=settings.GROQ_MODEL,
         documents_indexed=documents_indexed,
+        indexing=indexing,
     )

@@ -1,5 +1,6 @@
 """FastAPI application entry point."""
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -13,6 +14,8 @@ from app.api.documents import router as documents_router
 from app.api.knowledge import router as knowledge_router
 from app.api.routes import router
 from app.rag.embeddings import get_embeddings
+from app.rag.indexing import set_indexing
+from app.rag.ingest_service import reindex
 from app.rag.vectorstore import get_vectorstore
 
 logger = logging.getLogger(__name__)
@@ -21,15 +24,38 @@ logger = logging.getLogger(__name__)
 FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
 
 
+async def _index_if_empty() -> None:
+    """Build the initial knowledge base in a worker thread after startup."""
+    logger.info("Knowledge base is empty; starting background indexing.")
+    try:
+        result = await asyncio.to_thread(reindex)
+        logger.info("Startup indexing finished: %s", result)
+    except Exception:
+        logger.exception(
+            "Startup indexing failed; re-index from the Documents page to retry."
+        )
+    finally:
+        set_indexing(False)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Load the cached embedding model and vectorstore once at startup."""
+    """Warm RAG components and index an empty collection without blocking startup."""
     try:
         get_embeddings()
-        get_vectorstore()
-        logger.info("RAG components warmed up successfully.")
+        documents_indexed = get_vectorstore()._collection.count()
+        logger.info(
+            "RAG components warmed up successfully; %d chunk(s) indexed.",
+            documents_indexed,
+        )
     except Exception:
         logger.exception("RAG warm-up failed; components will load on first use.")
+        documents_indexed = 0
+
+    if documents_indexed == 0:
+        set_indexing(True)
+        app.state.indexing_task = asyncio.create_task(_index_if_empty())
+
     yield
 
 

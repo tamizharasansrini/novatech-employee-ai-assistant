@@ -56,3 +56,32 @@ def test_empty_message_returns_422() -> None:
     response = client.post("/api/chat", json={"message": ""})
 
     assert response.status_code == 422
+
+
+def test_health_reports_indexing_state(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Health reports indexing and suppresses the chunk count while indexing."""
+    monkeypatch.setattr(routes, "is_indexing", lambda: True)
+
+    response = client.get("/api/health")
+
+    assert response.status_code == 200
+    assert response.json()["indexing"] is True
+    assert response.json()["documents_indexed"] == 0
+
+
+def test_chat_returns_loading_message_while_indexing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Chat requests get a friendly message instead of calling the graph while indexing."""
+
+    def fail_run_graph(*args: object, **kwargs: object) -> dict[str, object]:
+        raise AssertionError("The graph must not run while indexing.")
+
+    monkeypatch.setattr(routes, "run_graph", fail_run_graph)
+    monkeypatch.setattr(routes, "is_indexing", lambda: True)
+
+    response = client.post("/api/chat", json={"message": "Any question?"})
+
+    assert response.status_code == 200
+    assert response.json()["answer"] == routes.INDEXING_MESSAGE
+    assert response.json()["sources"] == []

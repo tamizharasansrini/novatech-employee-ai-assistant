@@ -78,3 +78,26 @@ def test_chat_stream_rejects_empty_message(monkeypatch: pytest.MonkeyPatch) -> N
     """Validation matches /api/chat for empty/whitespace-only messages."""
     response = client.post("/api/chat/stream", json={"message": "   "})
     assert response.status_code == 422
+
+
+def test_chat_stream_returns_loading_message_while_indexing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Streaming sends the loading message instead of graph events while indexing."""
+
+    async def fail_stream_graph(
+        question: str, chat_history: list[BaseMessage] | None = None
+    ) -> AsyncIterator[dict[str, Any]]:
+        raise AssertionError("The graph must not run while indexing.")
+        yield {}
+
+    monkeypatch.setattr(routes, "stream_graph", fail_stream_graph)
+    monkeypatch.setattr(routes, "is_indexing", lambda: True)
+
+    response = client.post("/api/chat/stream", json={"message": "Any question?"})
+
+    assert response.status_code == 200
+    events = _parse_sse_events(response.text)
+    assert events[0]["type"] == "session"
+    assert {"type": "token", "text": routes.INDEXING_MESSAGE} in events
+    assert events[-1] == {"type": "done", "sources": [], "intent": "loading"}
