@@ -1,0 +1,10 @@
+.env
+venv/
+.venv/
+__pycache__/
+vectorstore/*
+!vectorstore/.gitkeep
+.DS_Store
+data/feedback.jsonl
+
+.pytest_cache/
