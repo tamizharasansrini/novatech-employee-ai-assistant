@@ -15,8 +15,9 @@ from pydantic import BaseModel
 from app.config import PROJECT_ROOT, settings
 from app.graph.streaming import stream_graph
 from app.graph.workflow import run_graph
+from app.memory import get_rss_mb
 from app.rag.indexing import is_indexing
-from app.rag.vectorstore import get_vectorstore
+from app.rag.vectorstore import count_indexed_chunks
 from app.schemas.chat import ChatRequest, ChatResponse, FeedbackRequest, HealthResponse
 
 logger = logging.getLogger(__name__)
@@ -110,6 +111,7 @@ def chat(request: ChatRequest) -> ChatResponse:
         answer = str(result.get("answer", ""))
         sources = [str(source) for source in result.get("sources", [])]
         intent = str(result.get("intent", ""))
+        logger.info("Answer RSS_MB=%.1f", get_rss_mb())
     except Exception as exc:
         # Log the real failure, but expose only a friendly message to clients.
         logger.exception("Chat request failed for session %s", session_id)
@@ -191,6 +193,8 @@ async def chat_stream(request: Request, body: ChatRequest) -> StreamingResponse:
             yield f"data: {json.dumps(error_event, ensure_ascii=False)}\n\n"
             return
 
+        logger.info("Answer RSS_MB=%.1f", get_rss_mb())
+
         # Save history only when a complete answer was delivered without interruption.
         if completed and not saw_error and not await request.is_disconnected():
             answer = "".join(answer_parts)
@@ -234,7 +238,7 @@ def health() -> HealthResponse:
     """Report service status, indexing state and indexed chunk count."""
     indexing = is_indexing()
     try:
-        documents_indexed = 0 if indexing else get_vectorstore()._collection.count()
+        documents_indexed = 0 if indexing else count_indexed_chunks()
     except Exception:
         logger.exception("Unable to read the vectorstore chunk count")
         documents_indexed = 0

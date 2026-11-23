@@ -13,19 +13,21 @@ from fastapi.staticfiles import StaticFiles
 from app.api.documents import router as documents_router
 from app.api.knowledge import router as knowledge_router
 from app.api.routes import router
-from app.rag.embeddings import get_embeddings
+from app.memory import get_rss_mb
 from app.rag.indexing import set_indexing
 from app.rag.ingest_service import reindex
-from app.rag.vectorstore import get_vectorstore
+from app.rag.vectorstore import count_indexed_chunks
 
 logger = logging.getLogger(__name__)
 
 # backend/app/main.py -> parents[2] is the project root.
 FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
+STARTUP_INDEX_DELAY_SECONDS = 5.0
 
 
 async def _index_if_empty() -> None:
     """Build the initial knowledge base in a worker thread after startup."""
+    await asyncio.sleep(STARTUP_INDEX_DELAY_SECONDS)
     logger.info("Knowledge base is empty; starting background indexing.")
     try:
         result = await asyncio.to_thread(reindex)
@@ -40,22 +42,22 @@ async def _index_if_empty() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Warm RAG components and index an empty collection without blocking startup."""
+    """Serve immediately and index an empty collection once, after startup."""
+    app.state.indexing_task = None
+    set_indexing(False)
+
     try:
-        get_embeddings()
-        documents_indexed = get_vectorstore()._collection.count()
-        logger.info(
-            "RAG components warmed up successfully; %d chunk(s) indexed.",
-            documents_indexed,
-        )
+        documents_indexed = count_indexed_chunks()
+        logger.info("RAG store ready; %d chunk(s) indexed.", documents_indexed)
     except Exception:
-        logger.exception("RAG warm-up failed; components will load on first use.")
+        logger.exception("Unable to read the vectorstore chunk count; assuming empty store.")
         documents_indexed = 0
 
-    if documents_indexed == 0:
+    if documents_indexed == 0 and app.state.indexing_task is None:
         set_indexing(True)
         app.state.indexing_task = asyncio.create_task(_index_if_empty())
 
+    logger.info("Startup complete RSS_MB=%.1f", get_rss_mb())
     yield
 
 

@@ -16,4 +16,6 @@ def get_embeddings() -> FastEmbedEmbeddings:
     return FastEmbedEmbeddings(
         model_name=settings.EMBEDDING_MODEL,
         cache_dir=str(cache_dir),
+        threads=1,
+        batch_size=8,
     )

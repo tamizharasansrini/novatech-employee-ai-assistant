@@ -4,6 +4,7 @@ import logging
 import threading
 from typing import Any
 
+from app.memory import get_rss_mb
 from app.rag.loader import load_documents
 from app.rag.splitter import split_documents
 from app.rag.vectorstore import rebuild_vectorstore
@@ -32,3 +33,4 @@ def reindex() -> dict[str, Any]:
         return result
     finally:
         _reindex_lock.release()
+        logger.info("Indexing finished RSS_MB=%.1f", get_rss_mb())
