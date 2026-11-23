@@ -8,3 +8,4 @@ vectorstore/*
 data/feedback.jsonl
 
 .pytest_cache/
+.cache/

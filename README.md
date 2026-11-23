@@ -34,19 +34,19 @@ flowchart LR
   CL -->|small talk| ST[smalltalk]
   CL -->|company question| RET[retrieve]
   RET --> CH[(ChromaDB)]
-  RET --> HF[HuggingFace embeddings]
+  RET --> FE[FastEmbed embeddings]
   RET --> GEN[generate]
   GEN --> LLM[Groq LLM]
   MD[Markdown files] --> LOAD[loader]
   LOAD --> SPLIT[splitter]
   SPLIT --> EMB[embeddings]
   EMB --> CH
-  HF --> CH
+  FE --> CH
 ```
 
 The browser sends chat requests to FastAPI, which keeps short session memory and routes work through LangGraph.
 LangGraph rewrites follow-up questions, classifies intent, and sends small talk directly to a friendly response.
-Company questions retrieve relevant markdown chunks from ChromaDB using HuggingFace embeddings.
+Company questions retrieve relevant markdown chunks from ChromaDB using FastEmbed embeddings.
 The generate node sends only approved context and history to the Groq LLM and returns source filenames to the UI.
 Ingestion rebuilds the Chroma collection from markdown files using header-aware splitting and normalized embeddings.
 
@@ -58,7 +58,7 @@ Ingestion rebuilds the Chroma collection from markdown files using header-aware 
 | API | FastAPI, Uvicorn | HTTP routing, SSE streaming, validation, CORS, and static frontend hosting. |
 | Orchestration | LangGraph, LangChain | Rewrite, classify, retrieve, generate, and small talk workflow nodes. |
 | Retrieval | ChromaDB, langchain-chroma | Persistent vector storage and similarity search. |
-| Embeddings | langchain-huggingface, sentence-transformers | Normalized CPU embeddings with `BAAI/bge-small-en-v1.5`. |
+| Embeddings | fastembed, langchain-community | Lightweight CPU embeddings with `BAAI/bge-small-en-v1.5`, cached under `.cache/fastembed`. |
 | LLM | Groq, langchain-groq | Grounded answer generation and follow-up query rewriting. |
 | Configuration | python-dotenv, pydantic-settings | Environment-backed settings loaded from the project-root `.env`. |
 | Testing | pytest | Offline tests for API, graph nodes, retrieval, documents, knowledge, and streaming. |
@@ -69,7 +69,9 @@ Ingestion rebuilds the Chroma collection from markdown files using header-aware 
 company-employee-ai-assist/
 ├── .env.example
 ├── .gitignore
+├── .python-version
 ├── README.md
+├── render.yaml
 ├── backend/
 │   ├── requirements.txt
 │   ├── app/
@@ -91,6 +93,7 @@ company-employee-ai-assist/
 │   │   │   ├── __init__.py
 │   │   │   ├── chain.py
 │   │   │   ├── embeddings.py
+│   │   │   ├── indexing.py
 │   │   │   ├── ingest_service.py
 │   │   │   ├── loader.py
 │   │   │   ├── llm.py
@@ -136,7 +139,7 @@ company-employee-ai-assist/
     └── .gitkeep
 ```
 
-Generated caches, the local `.env`, and vectorstore data files are omitted.
+Generated caches (`.cache/`, `__pycache__/`), the local `.env`, and vectorstore data files are omitted.
 
 ## Setup and run
 
@@ -169,7 +172,8 @@ On macOS/Linux, activate the environment with `source venv/bin/activate` and cop
 | --- | --- |
 | `GROQ_API_KEY` | API key used to call Groq for generation and query rewriting. |
 | `GROQ_MODEL` | Groq chat model name reported by the health endpoint. |
-| `EMBEDDING_MODEL` | Hugging Face embedding model used for documents and queries. |
+| `EMBEDDING_MODEL` | FastEmbed model used for documents and queries. |
+| `FASTEMBED_CACHE_DIR` | Project-local directory for downloaded embedding model files. |
 | `CHROMA_DIR` | Directory where the Chroma vectorstore is persisted. |
 | `DOCS_DIR` | Directory containing source markdown documents. |
 | `CHUNK_SIZE` | Maximum size of each recursive text chunk. |
@@ -189,6 +193,21 @@ If Groq returns `model_not_found`, list the models available to your API key and
 - Or place `.md` files in `data/company_docs/` and run `python backend/scripts/ingest.py`.
 - Use the Documents page to preview or delete files; after a direct delete or filesystem edit, run the re-index step again.
 
+## Deployment
+
+`render.yaml` defines one free-tier Render web service. Render supplies `PORT`, and the start command is:
+
+```bash
+cd backend && uvicorn app.main:app --host 0.0.0.0 --port $PORT
+```
+
+Set `GROQ_API_KEY` and `ADMIN_TOKEN` in the Render dashboard; both are declared with `sync: false`. On startup the app warms the embedding model, then indexes the bundled documents in the background if the Chroma collection is empty. While that runs, `/api/health` reports `documents_indexed: 0` and `"indexing": true`, and chat requests get a friendly loading message instead of an error.
+
+Live URL: `https://<your-render-service>.onrender.com`
+
+- The free tier has an ephemeral filesystem: uploaded documents and the local vectorstore are lost on restart, so only the bundled markdown files remain. Re-upload files after a restart.
+- Free-tier instances sleep when idle. The first load after a cold start can take about a minute while the instance wakes and the embedding model is downloaded into `.cache/fastembed`.
+
 ## API endpoints
 
 Admin document endpoints require the `X-Admin-Token` header.
@@ -200,7 +219,7 @@ Admin document endpoints require the `X-Admin-Token` header.
 | `POST` | `/api/feedback` | Store a thumbs up/down rating with question, answer, and sources. |
 | `GET` | `/api/feedback/stats` | Return up/down feedback counts. |
 | `POST` | `/api/chat/reset` | Clear in-memory history for a session id. |
-| `GET` | `/api/health` | Return service status, model name, and indexed chunk count. |
+| `GET` | `/api/health` | Return service status, model name, indexed chunk count, and `indexing` flag. |
 | `GET` | `/api/documents` | List markdown documents with size and modification time. |
 | `GET` | `/api/documents/{filename}` | Preview one markdown document. |
 | `POST` | `/api/documents/upload` | Upload one or more markdown documents. |
@@ -242,7 +261,7 @@ The tests are offline and stub the model and graph boundary, so no Groq call is 
 - Add login and role-based access instead of a shared admin token.
 - Add PDF and DOCX ingestion with layout-aware extraction.
 - Add retrieval and answer evaluation metrics with a labelled test set.
-- Add deployment configuration for a containerized or hosted environment.
+- Mount a persistent volume for uploaded documents on a paid hosting plan.
 
 ## License
 

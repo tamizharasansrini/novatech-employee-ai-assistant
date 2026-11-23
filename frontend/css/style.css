@@ -374,6 +374,10 @@ kbd {
   font-size: 12px;
 }
 
+.chat-header .deployment-note {
+  font-size: 11px;
+}
+
 .icon-btn {
   display: grid;
   place-items: center;
